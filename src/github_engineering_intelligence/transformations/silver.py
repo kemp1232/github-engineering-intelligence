@@ -20,13 +20,17 @@ from github_engineering_intelligence.transformations import (
     transformation_manifest as manifest,
 )
 
+from github_engineering_intelligence.transformations.publication import (
+    recover_pending_publication,
+)
+
 BRONZE_PATH = "data/bronze/*.json.gz"
 SILVER_PATH = Path("data/silver/events")
 QUARANTINE_PATH = Path("data/quarantine/events")
 
 def main():
     manifest.initialize_manifest()
-
+    recover_pending_publication()
     current_archives = manifest.scan_archives()
     processed_archives = manifest.get_processed_archives()
 

@@ -14,14 +14,51 @@ from github_engineering_intelligence.transformations.quality import (
     validate_events,
     deduplicate_events,
 )
+from pyspark.sql import functions as F
 
+from github_engineering_intelligence.transformations import (
+    transformation_manifest as manifest,
+)
 
 BRONZE_PATH = "data/bronze/*.json.gz"
 SILVER_PATH = Path("data/silver/events")
 QUARANTINE_PATH = Path("data/quarantine/events")
 
-
 def main():
+    manifest.initialize_manifest()
+
+    current_archives = manifest.scan_archives()
+    processed_archives = manifest.get_processed_archives()
+
+    if not current_archives:
+        raise RuntimeError("No Bronze archives found")
+
+    changes = manifest.detect_changes(
+        current_archives,
+        processed_archives,
+    )
+
+    print("\nArchive change detection")
+    print("------------------------")
+
+    for status, archives in changes.items():
+        print(f"{status.capitalize()}: {len(archives)}")
+
+    has_changes = any(
+        changes[status]
+        for status in ["new", "modified", "removed"]
+    )
+
+    outputs_exist = (
+        (SILVER_PATH / "_SUCCESS").is_file()
+        and
+        (QUARANTINE_PATH / "_SUCCESS").is_file()
+    )
+
+    if not has_changes and outputs_exist:
+        print("\nNo changes detected. Skipping transformation.")
+        return
+
     spark = create_spark_session()
     spark.sparkContext.setLogLevel("ERROR")
 
@@ -37,6 +74,37 @@ def main():
         )
 
         flat_df = flatten_events(raw_df).cache()
+
+
+        archive_event_dates = {
+            name: []
+            for name in current_archives
+        }
+
+        archive_dates = (
+            flat_df
+            .withColumn(
+                "archive_name",
+                F.regexp_extract(
+                    "source_file",
+                    r"([^/]+)$",
+                    1,
+                ),
+            )
+            .groupBy("archive_name")
+            .agg(
+                F.collect_set(
+                    F.col("event_date").cast("string")
+                ).alias("event_dates")
+            )
+            .collect()
+        )
+
+        for row in archive_dates:
+            archive_event_dates[row.archive_name] = (
+                row.event_dates
+            )
+
 
         valid_df, invalid_df = validate_events(flat_df)
 
@@ -100,6 +168,22 @@ def main():
 
         print("Silver verification: PASSED")
         print("Quarantine verification: PASSED")
+
+        if manifest.scan_archives() != current_archives:
+            raise RuntimeError(
+                "Bronze archives changed during transformation"
+            )
+
+        manifest.save_checkpoint(
+            current_archives,
+            archive_event_dates,
+        )
+
+        print("\nTransformation checkpoint saved")
+        print(
+            f"Processed archives: {len(current_archives)}"
+        )
+
 
     finally:
         if clean_df is not None:

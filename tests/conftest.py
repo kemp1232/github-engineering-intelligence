@@ -6,6 +6,11 @@ from github_engineering_intelligence.ingestion import (
     manifest,
 )
 
+import pytest
+
+from github_engineering_intelligence.transformations.spark_session import (
+    create_spark_session,
+)
 
 @pytest.fixture
 def isolated_ingestion(tmp_path, monkeypatch):
@@ -31,3 +36,13 @@ def isolated_ingestion(tmp_path, monkeypatch):
     )
 
     return bronze_dir
+
+
+@pytest.fixture(scope="session")
+def spark():
+    session = create_spark_session()
+    session.sparkContext.setLogLevel("ERROR")
+
+    yield session
+
+    session.stop()

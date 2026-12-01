@@ -2,7 +2,7 @@
 import json
 import shutil
 from pathlib import Path
-
+import os
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
@@ -177,14 +177,18 @@ def publish_partitions(
     temporary_journal.replace(JOURNAL_PATH)
 
     try:
-        print("\nPublishing Silver partitions...")
-
         for name in sorted(expected_partitions):
             destination = SILVER_PATH / name
             staged = STAGING_PATH / name
 
             remove_directory(destination)
             staged.rename(destination)
+
+        # NEW: Failure injection
+        if os.getenv("SIMULATE_PUBLICATION_FAILURE") == "1":
+            raise RuntimeError(
+                "Simulated publication failure"
+            )
 
         print("Publishing quarantine dataset...")
 

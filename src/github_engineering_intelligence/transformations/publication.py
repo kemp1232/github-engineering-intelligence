@@ -190,6 +190,15 @@ def publish_partitions(
                 "Simulated publication failure"
             )
 
+        # Simulate abrupt process termination.
+        if os.getenv("SIMULATE_PUBLICATION_CRASH") == "1":
+            print(
+                "Simulating abrupt process termination...",
+                flush=True,
+            )
+
+            os._exit(99)
+
         print("Publishing quarantine dataset...")
 
         remove_directory(QUARANTINE_PATH)

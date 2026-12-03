@@ -15,7 +15,8 @@ services:
 
     volumes:
       - clickhouse_data:/var/lib/clickhouse
-      - ./data/silver/events:/var/lib/clickhouse/user_files/silver:ro
+      - ./data/silver:/var/lib/clickhouse/user_files/silver:ro
+      - ./data/test/silver:/var/lib/clickhouse/user_files/silver_test:ro
 
     cpus: 2.0
     mem_limit: 2g

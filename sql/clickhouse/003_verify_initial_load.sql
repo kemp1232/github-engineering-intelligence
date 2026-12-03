@@ -5,7 +5,7 @@ SELECT
     (
         SELECT count()
         FROM file(
-            'silver/event_date=*/*.parquet',
+            'silver/events/event_date=*/*.parquet',
             Parquet
         )
     ) AS silver_count,
@@ -22,7 +22,7 @@ SELECT
 
 SELECT count() AS missing_events
 FROM file(
-    'silver/event_date=*/*.parquet',
+    'silver/events/event_date=*/*.parquet',
     Parquet
 ) AS silver
 LEFT ANTI JOIN github_analytics.github_events AS target
@@ -34,7 +34,7 @@ LEFT ANTI JOIN github_analytics.github_events AS target
 SELECT count() AS unexpected_events
 FROM github_analytics.github_events AS target
 LEFT ANTI JOIN file(
-    'silver/event_date=*/*.parquet',
+    'silver/events/event_date=*/*.parquet',
     Parquet
 ) AS silver
     ON target.event_id = silver.event_id;
@@ -131,7 +131,7 @@ SELECT
     ) AS mismatched_events
 
 FROM file(
-    'silver/event_date=*/*.parquet',
+    'silver/events/event_date=*/*.parquet',
     Parquet
 ) AS silver
 INNER JOIN github_analytics.github_events AS target
@@ -152,7 +152,7 @@ FROM
         count() AS silver_rows,
         0 AS clickhouse_rows
     FROM file(
-        'silver/event_date=*/*.parquet',
+        'silver/events/event_date=*/*.parquet',
         Parquet
     )
     GROUP BY event_date

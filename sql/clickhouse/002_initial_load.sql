@@ -67,6 +67,6 @@ SELECT
     accurateCast(event_hour, 'UInt8'),
     event_date
 FROM file(
-    'silver/event_date=*/*.parquet',
+    'silver/events/event_date=*/*.parquet',
     Parquet
 );

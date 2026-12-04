@@ -1,0 +1,51 @@
+version: 2
+
+sources:
+  - name: silver
+    schema: github_analytics
+
+    description: >
+      Validated and deduplicated GitHub events loaded
+      from Silver Parquet partitions into ClickHouse.
+
+    tables:
+      - name: github_events
+
+        description: >
+          Individual public GitHub events.
+          Grain: one row per unique event ID.
+
+        columns:
+          - name: event_id
+            description: Unique GitHub event identifier.
+            data_tests:
+              - not_null
+              - unique
+
+          - name: repo_id
+            description: GitHub repository identifier.
+            data_tests:
+              - not_null
+
+          - name: actor_id
+            description: GitHub actor identifier.
+            data_tests:
+              - not_null
+
+          - name: event_type
+            data_tests:
+              - not_null
+
+          - name: event_at
+            description: Event timestamp in UTC.
+            data_tests:
+              - not_null
+
+          - name: event_date
+            description: UTC calendar date of the event.
+            data_tests:
+              - not_null
+
+          - name: event_hour
+            data_tests:
+              - not_null

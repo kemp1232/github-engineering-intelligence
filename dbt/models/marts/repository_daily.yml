@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: mart_repository_daily
+
+    description: >
+      Daily observed GitHub repository activity.
+      Grain: one row per repository per UTC date.
+      Metrics reflect available archive coverage,
+      which may represent partial calendar days.
+
+    columns:
+      - name: event_date
+        description: UTC calendar date.
+        data_tests:
+          - not_null
+
+      - name: repo_id
+        description: Stable GitHub repository ID.
+        data_tests:
+          - not_null
+
+      - name: repository
+        description: Latest observed repository name for the date.
+        data_tests:
+          - not_null
+
+      - name: total_events
+        description: Total observed GitHub events.
+        data_tests:
+          - not_null
+
+      - name: active_actors
+        description: >
+          Distinct observed actors for this repository
+          and date. Not additive across dates.
+        data_tests:
+          - not_null
+
+      - name: bot_events
+        description: Events from detected bot accounts.
+        data_tests:
+          - not_null
+
+      - name: other_events
+        description: Events not classified as detected bot activity.
+        data_tests:
+          - not_null
+
+      - name: star_events
+        description: >
+          Observed star acquisitions, not current
+          repository stars or net star growth.
+        data_tests:
+          - not_null
+
+      - name: push_events
+        description: >
+          Observed PushEvents. Zero does not establish
+          that no actual pushes occurred.
+        data_tests:
+          - not_null
+
+      - name: prs_opened
+        description: Observed PR opening events.
+        data_tests:
+          - not_null
+
+      - name: prs_merged
+        description: Observed PR merge events.
+        data_tests:
+          - not_null
+
+      - name: issues_opened
+        data_tests:
+          - not_null
+
+      - name: issue_closure_events
+        description: Observed issue closures, including repeated closures.
+        data_tests:
+          - not_null
+
+      - name: bot_activity_pct
+        description: Percentage of detected bot events.
+        data_tests:
+          - not_null

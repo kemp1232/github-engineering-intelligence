@@ -9,6 +9,8 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "clickhouse-connect>=1.14.0",
+    "dbt-clickhouse<2",
+    "dbt-core<2",
     "pyspark>=4.0,<5",
     "python-dotenv>=1.2.4",
     "requests>=2.34.2",

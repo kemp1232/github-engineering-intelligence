@@ -1,0 +1,83 @@
+version: 2
+
+models:
+  - name: mart_contributor_daily
+
+    description: >
+      Daily observed GitHub actor activity by repository.
+      Grain: repository ID, actor ID and UTC date.
+      Actors include bots, contributors, users who star
+      repositories and other participants.
+
+    columns:
+      - name: event_date
+        description: UTC calendar date.
+        data_tests:
+          - not_null
+
+      - name: repo_id
+        description: Stable GitHub repository ID.
+        data_tests:
+          - not_null
+
+      - name: actor_id
+        description: Stable GitHub actor ID.
+        data_tests:
+          - not_null
+
+      - name: repository
+        description: Latest observed repository name.
+        data_tests:
+          - not_null
+
+      - name: actor
+        description: Latest observed actor login.
+
+      - name: total_events
+        data_tests:
+          - not_null
+
+      - name: bot_events
+        data_tests:
+          - not_null
+
+      - name: other_events
+        data_tests:
+          - not_null
+
+      - name: prs_opened
+        data_tests:
+          - not_null
+
+      - name: prs_merged
+        data_tests:
+          - not_null
+
+      - name: issues_opened
+        data_tests:
+          - not_null
+
+      - name: issue_closure_events
+        data_tests:
+          - not_null
+
+      - name: star_events
+        data_tests:
+          - not_null
+
+      - name: push_events
+        data_tests:
+          - not_null
+
+      - name: actor_classification
+        description: >
+          Event-based classification using the
+          detected bot login suffix heuristic.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - bot
+                  - other
+                  - mixed

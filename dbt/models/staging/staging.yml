@@ -1,0 +1,62 @@
+version: 2
+
+models:
+  - name: stg_github_events
+
+    description: >
+      Standardized GitHub events with reusable
+      business activity classification flags.
+      Grain: one row per GitHub event.
+
+    columns:
+      - name: event_id
+        description: Unique GitHub event identifier.
+        data_tests:
+          - not_null
+          - unique
+
+      - name: repo_id
+        data_tests:
+          - not_null
+
+      - name: actor_id
+        data_tests:
+          - not_null
+
+      - name: event_date
+        data_tests:
+          - not_null
+
+      - name: event_at
+        data_tests:
+          - not_null
+
+      - name: is_detected_bot
+        description: >
+          Bot detection heuristic based on the
+          actor login ending with [bot].
+        data_tests:
+          - not_null
+
+      - name: is_star_event
+        description: >
+          Observed star acquisition, not total
+          repository stars or net star growth.
+        data_tests:
+          - not_null
+
+      - name: is_pr_opened
+        data_tests:
+          - not_null
+
+      - name: is_pr_merged
+        data_tests:
+          - not_null
+
+      - name: is_issue_opened
+        data_tests:
+          - not_null
+
+      - name: is_issue_closed
+        data_tests:
+          - not_null

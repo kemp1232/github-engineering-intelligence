@@ -1,0 +1,86 @@
+version: 2
+
+models:
+  - name: mart_issue_lifecycle
+
+    description: >
+      Observed GitHub issue lifecycle.
+      Grain: repository ID and issue ID.
+      Closure duration is calculated using timestamps
+      from the latest observed closure event.
+      Observed status is not authoritative current status.
+
+    columns:
+      - name: repo_id
+        data_tests:
+          - not_null
+
+      - name: issue_id
+        data_tests:
+          - not_null
+
+      - name: repository
+        data_tests:
+          - not_null
+
+      - name: issue_number
+        description: Repository-specific issue number.
+
+      - name: created_at
+        description: Earliest observed issue creation timestamp.
+
+      - name: total_events
+        data_tests:
+          - not_null
+
+      - name: opened_events
+        data_tests:
+          - not_null
+
+      - name: closed_events
+        data_tests:
+          - not_null
+
+      - name: reopened_events
+        data_tests:
+          - not_null
+
+      - name: participating_actors
+        data_tests:
+          - not_null
+
+      - name: bot_events
+        data_tests:
+          - not_null
+
+      - name: other_events
+        data_tests:
+          - not_null
+
+      - name: observed_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - closed
+                  - open_observed
+                  - unknown
+
+      - name: duration_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - closure_not_observed
+                  - missing_timestamps
+                  - invalid_duration
+                  - measurable
+
+      - name: resolution_duration_seconds
+        description: >
+          Elapsed time from issue creation to the
+          latest observed closure. This does not
+          represent actual engineering work time
+          or guarantee successful resolution.

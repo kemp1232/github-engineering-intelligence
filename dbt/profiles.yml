@@ -1,0 +1,23 @@
+github_engineering_intelligence:
+  target: dev
+
+  outputs:
+    dev:
+      type: clickhouse
+      driver: http
+
+      schema: github_analytics_gold
+
+      host: "{{ env_var('CLICKHOUSE_HOST', '127.0.0.1') }}"
+      port: "{{ env_var('CLICKHOUSE_PORT', '8123') | int }}"
+
+      user: "{{ env_var('DBT_CLICKHOUSE_USER') }}"
+      password: "{{ env_var('DBT_ENV_SECRET_CLICKHOUSE_PASSWORD') }}"
+
+      secure: false
+
+      threads: 2
+
+      connect_timeout: 10
+      send_receive_timeout: 120
+      retries: 1

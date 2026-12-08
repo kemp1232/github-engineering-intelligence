@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: mart_contributor_weekly
+    description: >
+      Weekly repository contributor activity derived
+      from the contributor daily mart.
+
+      Includes actors with at least one qualifying
+      contribution during the observed week.
+
+      Grain: one row per week, repository, and actor.
+
+    columns:
+      - name: week_start
+        description: Monday of the reporting week.
+        data_tests:
+          - not_null
+
+      - name: repo_id
+        data_tests:
+          - not_null
+
+      - name: actor_id
+        data_tests:
+          - not_null
+
+      - name: repository
+        data_tests:
+          - not_null
+
+      - name: actor
+        description: Latest observed actor login within the week.
+
+      - name: total_events
+        data_tests:
+          - not_null
+
+      - name: contribution_events
+        data_tests:
+          - not_null
+
+      - name: bot_contribution_events
+        data_tests:
+          - not_null
+
+      - name: qualifying_contribution_events
+        data_tests:
+          - not_null
+
+      - name: active_contribution_days
+        description: >
+          Number of distinct observed days with at least
+          one qualifying contribution within the week.
+        data_tests:
+          - not_null
+
+      - name: first_observed_event
+        data_tests:
+          - not_null
+
+      - name: last_observed_event
+        data_tests:
+          - not_null

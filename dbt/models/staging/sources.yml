@@ -49,3 +49,26 @@ sources:
           - name: event_hour
             data_tests:
               - not_null
+      - name: archive_coverage
+        description: >
+          Published weekly archive coverage metadata
+          derived from ingestion, transformation,
+          and loading manifests.
+
+        columns:
+          - name: week_start
+            data_tests:
+              - not_null
+              - unique
+
+          - name: expected_hours
+            data_tests:
+              - not_null
+
+          - name: verified_loaded_hours
+            data_tests:
+              - not_null
+
+          - name: coverage_status
+            data_tests:
+              - not_null

@@ -81,3 +81,23 @@ models:
                   - bot
                   - other
                   - mixed
+      - name: contribution_events
+        description: >
+          Total development, discussion, review,
+          and maintenance events, including detected bots.
+        data_tests:
+          - not_null
+
+      - name: bot_contribution_events
+        description: >
+          Contribution events attributed to detected bots.
+        data_tests:
+          - not_null
+
+      - name: qualifying_contribution_events
+        description: >
+          Contribution events excluding detected bots.
+          Used to measure observed contributor activity
+          and retention.
+        data_tests:
+          - not_null

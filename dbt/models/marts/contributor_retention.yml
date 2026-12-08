@@ -1,0 +1,99 @@
+version: 2
+
+models:
+  - name: mart_contributor_retention
+
+    description: >
+      Weekly repository contributor retention and growth
+      based on qualifying contributions observed in
+      GitHub Archive.
+
+      Grain: one row per repository per weekly transition.
+
+      Coverage-eligible percentages are suppressed when
+      either observation week has incomplete verified
+      archive coverage.
+
+    columns:
+      - name: week_start
+        data_tests:
+          - not_null
+
+      - name: previous_week_start
+        data_tests:
+          - not_null
+
+      - name: repo_id
+        data_tests:
+          - not_null
+
+      - name: repository
+        data_tests:
+          - not_null
+
+      - name: previous_contributors
+        data_tests:
+          - not_null
+
+      - name: current_contributors
+        data_tests:
+          - not_null
+
+      - name: retained_contributors
+        data_tests:
+          - not_null
+
+      - name: not_seen_previous_week
+        data_tests:
+          - not_null
+
+      - name: not_seen_current_week
+        data_tests:
+          - not_null
+
+      - name: observed_retention_pct
+        description: >
+          Observed retention percentage regardless
+          of archive coverage.
+
+      - name: observed_contributor_growth_pct
+        description: >
+          Observed contributor growth percentage
+          regardless of archive coverage.
+
+      - name: previous_week_coverage_pct
+        data_tests:
+          - not_null
+
+      - name: current_week_coverage_pct
+        data_tests:
+          - not_null
+
+      - name: has_complete_coverage
+        description: >
+          Indicates whether both consecutive weeks
+          have complete verified loading coverage.
+        data_tests:
+          - not_null
+
+      - name: reporting_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - insufficient_coverage
+                  - no_previous_contributors
+                  - coverage_eligible
+
+      - name: coverage_eligible_retention_pct
+        description: >
+          Retention percentage available only when
+          both weeks have complete coverage and
+          previous contributors exist.
+
+      - name: coverage_eligible_growth_pct
+        description: >
+          Growth percentage available only when
+          both weeks have complete coverage and
+          previous contributors exist.

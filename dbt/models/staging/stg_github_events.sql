@@ -116,7 +116,23 @@ classified AS (
 
         (
             event_type = 'ReleaseEvent'
-        ) AS is_release_event
+        ) AS is_release_event,
+        (
+            event_type IN (
+                'PushEvent',
+                'PullRequestEvent',
+                'PullRequestReviewEvent',
+                'PullRequestReviewCommentEvent',
+                'IssuesEvent',
+                'IssueCommentEvent',
+                'ReleaseEvent'
+            )
+        ) AS is_contribution_event,
+
+        (
+            is_contribution_event
+            AND NOT is_detected_bot
+        ) AS is_qualifying_contribution
 
     FROM source_events
 

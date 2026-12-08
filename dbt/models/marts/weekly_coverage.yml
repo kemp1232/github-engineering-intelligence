@@ -1,0 +1,74 @@
+version: 2
+
+models:
+  - name: mart_weekly_coverage
+
+    description: >
+      Weekly archive coverage derived from published
+      pipeline metadata.
+
+      Used to identify incomplete observation periods
+      before interpreting contributor growth and
+      retention metrics.
+
+      Grain: one row per UTC calendar week.
+
+    columns:
+      - name: week_start
+        data_tests:
+          - not_null
+          - unique
+
+      - name: expected_hours
+        data_tests:
+          - not_null
+
+      - name: ingested_hours
+        data_tests:
+          - not_null
+
+      - name: transformed_hours
+        data_tests:
+          - not_null
+
+      - name: loaded_candidate_hours
+        data_tests:
+          - not_null
+
+      - name: verified_loaded_hours
+        data_tests:
+          - not_null
+
+      - name: unverified_hours
+        data_tests:
+          - not_null
+
+      - name: candidate_coverage_pct
+        data_tests:
+          - not_null
+
+      - name: verified_loaded_pct
+        data_tests:
+          - not_null
+
+      - name: verified_coverage_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - complete
+                  - partial
+                  - missing
+
+      - name: is_complete
+        description: >
+          True when all expected weekly hours have
+          matching Silver and loading metadata.
+          Does not independently establish Gold freshness.
+        data_tests:
+          - not_null
+
+      - name: published_at
+        data_tests:
+          - not_null

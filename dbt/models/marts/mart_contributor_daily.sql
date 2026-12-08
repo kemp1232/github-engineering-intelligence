@@ -78,6 +78,17 @@ WITH contributor_daily AS (
 
         countIf(is_release_event)
             AS release_events,
+        countIf(
+            is_contribution_event
+        ) AS contribution_events,
+
+        countIf(
+            is_contribution_event AND is_detected_bot
+        ) AS bot_contribution_events,
+
+        countIf(
+            is_qualifying_contribution
+        ) AS qualifying_contribution_events,
 
         min(event_at)
             AS first_observed_event,

@@ -60,3 +60,19 @@ models:
       - name: is_issue_closed
         data_tests:
           - not_null
+
+      - name: is_contribution_event
+        description: >
+          Indicates whether the event represents development,
+          discussion, review, or maintenance activity under
+          the project's contribution definition.
+        data_tests:
+          - not_null
+
+      - name: is_qualifying_contribution
+        description: >
+          Indicates a contribution event that is not classified
+          as detected bot activity. This does not guarantee
+          that the actor is human.
+        data_tests:
+          - not_null

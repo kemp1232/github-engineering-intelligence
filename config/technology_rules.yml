@@ -1,0 +1,31 @@
+# Technology classification of repositories (explicit rules, no inference).
+# field: repo_name  -> matched against the full "owner/name" repository name
+#        org_login  -> matched against the owner segment of the repository name
+# pattern: case-insensitive regular expression (keep to the RE2 / Python common subset)
+# The first matching rule by (priority, category) wins; unmatched repositories are "other".
+version: "2026-12-09.1"
+rules:
+  - {category: ai-ml, field: repo_name, priority: 10,
+     pattern: "(pytorch|tensorflow|huggingface|transformers|llama|langchain|vllm|ollama|mlflow|keras|scikit-learn|diffusers|llm|gpt|openai|anthropic|machine-learning|deep-learning)"}
+  - {category: ai-ml, field: org_login, priority: 10,
+     pattern: "^(pytorch|tensorflow|huggingface|openai|anthropics|ollama|vllm-project|langchain-ai|ggml-org|deepseek-ai|mistralai)$"}
+  - {category: programming-languages, field: org_login, priority: 20,
+     pattern: "^(rust-lang|golang|python|nodejs|denoland|oven-sh|ziglang|julialang|kotlin|swiftlang|apple|dotnet|php|ruby|elixir-lang|scala|gleam-lang)$"}
+  - {category: cloud-native, field: repo_name, priority: 30,
+     pattern: "(kubernetes|k8s|helm|istio|envoy|prometheus|grafana|terraform|opentofu|argo|cilium|containerd|docker|moby|podman|crossplane|knative)"}
+  - {category: cloud-native, field: org_login, priority: 30,
+     pattern: "^(kubernetes|kubernetes-sigs|cncf|hashicorp|grafana|prometheus|argoproj|cilium|docker|containers|aws|aws-samples|azure|googlecloudplatform)$"}
+  - {category: data-engineering, field: repo_name, priority: 40,
+     pattern: "(spark|kafka|flink|airflow|dbt|duckdb|clickhouse|trino|iceberg|delta-io|pandas|polars|arrow|dagster|prefect)"}
+  - {category: databases, field: repo_name, priority: 50,
+     pattern: "(postgres|mysql|mariadb|redis|valkey|mongodb|sqlite|cockroach|tidb|vitess|scylla|cassandra|supabase|neon)"}
+  - {category: web-frontend, field: repo_name, priority: 60,
+     pattern: "(react|vue|angular|svelte|nextjs|next\\.js|nuxt|vite|webpack|tailwind|remix|astro|frontend)"}
+  - {category: mobile, field: repo_name, priority: 70,
+     pattern: "(android|ios|flutter|react-native|expo)"}
+  - {category: security, field: repo_name, priority: 80,
+     pattern: "(security|vault|trivy|falco|owasp|sigstore|cosign|vulnerab|cve)"}
+  - {category: developer-tools, field: repo_name, priority: 90,
+     pattern: "(vscode|neovim|vim|emacs|eslint|prettier|ruff|pytest|github-actions|devtools|cli)"}
+  - {category: web3, field: repo_name, priority: 100,
+     pattern: "(ethereum|solana|bitcoin|web3|solidity|polkadot|blockchain)"}

@@ -8,15 +8,16 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "clickhouse-connect>=1.14.0",
-    "dbt-clickhouse<2",
-    "dbt-core<2",
-    "pyspark>=4.0,<5",
+    "boto3>=1.35",
+    "dbt-duckdb>=1.9",
+    "duckdb>=1.2",
     "python-dotenv>=1.2.4",
+    "pyyaml>=6.0",
     "requests>=2.34.2",
 ]
 
 [project.scripts]
+gei = "github_engineering_intelligence.cli:main"
 github-engineering-intelligence = "github_engineering_intelligence.cli:main"
 
 [build-system]
@@ -27,9 +28,23 @@ build-backend = "uv_build"
 dev = [
     "pyarrow>=26.0.1",
     "pytest>=9.2.0",
+    "ruff>=0.8",
 ]
 
 [tool.pytest.ini_options]
+testpaths = ["tests"]
 markers = [
-    "integration: tests requiring a running ClickHouse instance",
+    "integration: slower tests that run dbt or multi-stage pipelines against a local store",
+    "realdata: tests that need the legacy local dataset (set GEI_LEGACY_DATA_DIR)",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [
+    "dbt",
+    ".local",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

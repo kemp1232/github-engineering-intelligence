@@ -1,0 +1,49 @@
+# Analytics parameters for Gold (dbt vars) and the dashboard exporter.
+# Every ranking formula is a transparent weighted sum of documented components
+# (docs/metric-definitions.md). Changing this file changes the model fingerprint,
+# which forces a full Gold rebuild on the next run.
+version: 1
+
+gold:
+  # PRs / issues whose last lifecycle event is older than (latest data date - N days)
+  # are dropped from the lifecycle state and marts (plan C14).
+  lifecycle_lookback_days: 365
+
+# Repository health: descriptive indicators over complete weeks only.
+repository_health:
+  window_weeks: 4
+  min_complete_weeks: 1
+  min_events: 50
+  min_prs_opened: 5
+  top_n: 200
+  weights:
+    merge_ratio: 0.30
+    review_intensity: 0.25
+    issue_closure_ratio: 0.20
+    contributor_breadth: 0.15
+    human_share: 0.10
+  caps:
+    review_intensity: 2.0      # review events per opened PR that maps to 1.0
+    contributor_breadth: 20    # distinct qualifying contributors that maps to 1.0
+
+# Training intelligence: momentum candidates (repositories and technology categories)
+# to investigate for upskilling. Requires >= min_complete_weeks complete weeks.
+training:
+  window_weeks: 4
+  min_complete_weeks: 2
+  min_qualifying_contributors: 3
+  min_qualifying_contribution_events: 20
+  growth_cap_pct: 100          # growth of +/-cap maps to 1.0 / 0.0, no change to 0.5
+  top_n: 100
+  weights:
+    contributor_growth: 0.25
+    contribution_growth: 0.20
+    star_trend: 0.15
+    fork_trend: 0.10
+    pr_activity_growth: 0.10
+    activity_consistency: 0.10
+    sustained_momentum: 0.10
+  caveat: >-
+    Momentum in public GitHub activity only shows where observable community activity is
+    growing. Business relevance, maturity and fit must be assessed separately before
+    investing in training.

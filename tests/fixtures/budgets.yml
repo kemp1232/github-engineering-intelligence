@@ -1,0 +1,35 @@
+# Test copy of config/budgets.yml: the hand-crafted fixture archives hold deliberate bad lines.
+# GB means 10^9 bytes (conservative versus GiB).
+r2:
+  free_gb: 10
+  warn_gb: 8
+  hard_gb: 9.5
+  class_a_monthly_free: 1000000
+  class_b_monthly_free: 10000000
+pipeline:
+  max_archives_scheduled: 12
+  max_archives_backfill: 168
+  max_runtime_minutes: 60
+  gold_reserve_minutes: 15
+  lock_ttl_minutes: 90
+  stale_processing_minutes: 90
+d1:
+  rows_written_per_day: 50000
+  rows_read_per_day: 4000000
+actions:
+  runner_minutes_per_month_tracked: true
+  public_repository: true
+retention:
+  bronze_days: 14
+  silver_days: 45
+  keep_previous_manifests: 3
+  gold_grace_days: 7
+  silver_superseded_grace_days: 2
+dashboard:
+  window_days: 90
+  top_contributors: 100
+  repo_index_top_n: 5000
+  repo_shards: 64
+  max_payload_bytes: 2000000
+ingest:
+  min_valid_line_ratio: 0.5

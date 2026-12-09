@@ -1,0 +1,17 @@
+packages:
+  - worker
+  - web
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+  sharp: false
+
+minimumReleaseAgeExclude:
+  - '@cloudflare/workers-utils@0.63.0'
+  - '@tanstack/query-core@5.108.7'
+  - '@tanstack/react-query@5.108.7'
+  - jose@6.3.1
+  - miniflare@5.20261207.1
+  - vite@8.4.2
+  - wrangler@4.172.1

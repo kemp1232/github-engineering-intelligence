@@ -1,0 +1,17 @@
+{
+  "name": "github-engineering-intelligence",
+  "private": true,
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "worker:test": "pnpm -C worker test",
+    "worker:typecheck": "pnpm -C worker typecheck",
+    "web:lint": "pnpm -C web lint",
+    "web:typecheck": "pnpm -C web typecheck",
+    "web:test": "pnpm -C web test",
+    "web:build": "pnpm -C web build",
+    "e2e": "pnpm -C web e2e"
+  }
+}

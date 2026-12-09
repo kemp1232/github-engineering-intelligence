@@ -1,0 +1,180 @@
+# Continuous integration. Uses no repository or environment secrets, so it is safe for
+# pull requests from forks. Third-party actions are pinned to full commit SHAs (verified
+# with `git ls-remote`, see docs/operations-runbook.md "Updating pinned actions").
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # deploy.yml calls CI before a manual deployment.
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Explicit bash enables `-eo pipefail`, so `cmd | tee` fails when cmd fails.
+    shell: bash
+
+concurrency:
+  # github.workflow is the caller's name under workflow_call, so a deploy-triggered CI run
+  # never cancels (or is cancelled by) a push-triggered one.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24"
+  FORCE_COLOR: "1"
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  python:
+    name: python (ruff, pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies
+        run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Ruff format
+        run: uv run ruff format --check .
+      - name: Pytest (unit and integration; realdata tests skip without GEI_LEGACY_DATA_DIR)
+        run: uv run pytest -q
+
+  dbt:
+    name: dbt (parse, fixture builds)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install Python dependencies
+        run: uv sync --frozen
+      - name: dbt parse (all models, tests and macros compile)
+        run: |
+          vars="$(uv run gei gold vars)"
+          GEI_DUCKDB_PATH="$RUNNER_TEMP/parse.duckdb" GEI_DUCKDB_TEMP_DIR="$RUNNER_TEMP/duck_tmp" \
+            uv run dbt parse --project-dir dbt --profiles-dir dbt \
+              --target-path "$RUNNER_TEMP/dbt-target" --log-path "$RUNNER_TEMP/dbt-logs" \
+              --vars "$vars"
+      - name: dbt build with all tests on the synthetic fixture (2 complete weeks)
+        run: uv run gei export-fixture-snapshot --kind synthetic --out "$RUNNER_TEMP/snapshot-synthetic"
+      - name: dbt build with all tests on the hand-crafted event fixture
+        run: uv run gei export-fixture-snapshot --kind events --out "$RUNNER_TEMP/snapshot-events"
+
+  worker:
+    name: worker (typecheck, test, deploy dry-run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm -C worker typecheck
+      - name: Test
+        run: pnpm -C worker test
+      - name: Build the SPA (static assets for the bundle check)
+        run: pnpm -C web build
+      - name: wrangler deploy --dry-run (no Cloudflare credentials needed)
+        run: pnpm -C worker exec wrangler deploy --dry-run --outdir "$RUNNER_TEMP/worker-dry-run"
+
+  web:
+    name: web (typecheck, lint, test, build, e2e)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm -C web typecheck
+      - name: Lint
+        run: pnpm -C web lint
+      - name: Unit and component tests
+        run: pnpm -C web test
+      - name: Build
+        run: pnpm -C web build
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(pnpm -C web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium and its system dependencies
+        run: pnpm -C web exec playwright install --with-deps chromium
+      - name: End-to-end tests (wrangler dev --local seeded from fixtures/snapshot)
+        run: pnpm -C web e2e
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: web/test-results/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  secrets-scan:
+    name: secrets scan (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          # The automatic, read-only workflow token (permissions above); no repository secret.
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: actionlint (module version pinned; checksum verified by the Go checksum database)
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color

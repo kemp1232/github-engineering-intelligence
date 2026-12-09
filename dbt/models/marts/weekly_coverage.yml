@@ -64,11 +64,15 @@ models:
       - name: is_complete
         description: >
           True when all expected weekly hours have
-          matching Silver and loading metadata.
+          matching Silver metadata and their partitions were
+          consumed by this Gold build.
           Does not independently establish Gold freshness.
         data_tests:
           - not_null
 
-      - name: published_at
+      - name: built_at
+        description: >
+          Creation time of the Gold snapshot that consumed this coverage
+          (legacy published_at, plan C12).
         data_tests:
           - not_null

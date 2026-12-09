@@ -1,0 +1,22 @@
+# Security headers for the static assets served by the Worker (Workers Static Assets).
+# API responses under /api/* set the same headers in worker/src/http.ts.
+#
+# CSP notes:
+# - script-src 'self': the bundle is external module scripts only; no inline scripts, no eval.
+# - style-src 'self' 'unsafe-inline': Radix Select (react-remove-scroll / react-style-singleton)
+#   injects a <style> element while the listbox is open, and Recharts and Radix position elements
+#   with inline style attributes. Inline styles cannot run code; scripts stay strictly 'self'.
+# - connect-src 'self': data comes only from the same-origin /api (no third-party calls).
+# - img-src 'self' data:: SVG charts and favicon only.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

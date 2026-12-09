@@ -1,65 +1,73 @@
+-- Re-scoped (plan C11/C14): the lifecycle extract keeps every issue event dated on or after
+-- the lookback cutoff (plus older events of entities still active), so repository_daily is
+-- compared from the cutoff on. Older events of retained entities are added back, events
+-- without an id (excluded from the lifecycle mart) are accounted for separately.
+WITH w AS (
 
-WITH combined AS (
+    SELECT lifecycle_cutoff FROM {{ ref('int_data_window') }}
+
+),
+
+combined AS (
 
     SELECT
-        repo_id,
-
-        toInt64(sum(issues_opened)) AS opened_diff,
-
-        toInt64(sum(issue_closure_events)) AS closed_diff,
-
-        toInt64(sum(issue_reopened_events)) AS reopened_diff
-
-    FROM {{ ref('mart_repository_daily') }}
-
-    GROUP BY repo_id
+        d.repo_id,
+        CAST(sum(d.issues_opened) AS BIGINT) AS opened,
+        CAST(sum(d.issue_closure_events) AS BIGINT) AS closed,
+        CAST(sum(d.issue_reopened_events) AS BIGINT) AS reopened
+    FROM {{ ref('mart_repository_daily') }} AS d
+    CROSS JOIN w
+    WHERE w.lifecycle_cutoff IS NULL OR d.event_date >= w.lifecycle_cutoff
+    GROUP BY d.repo_id
 
     UNION ALL
 
     SELECT
         repo_id,
-
-        -toInt64(sum(opened_events)),
-        -toInt64(sum(closed_events)),
-        -toInt64(sum(reopened_events))
-
+        -CAST(sum(opened_events) AS BIGINT),
+        -CAST(sum(closed_events) AS BIGINT),
+        -CAST(sum(reopened_events) AS BIGINT)
     FROM {{ ref('mart_issue_lifecycle') }}
-
     GROUP BY repo_id
 
     UNION ALL
 
-    -- Account for issue events excluded from the
-    -- lifecycle mart because of missing issue IDs.
-
     SELECT
-        repo_id,
+        e.repo_id,
+        CAST(count(*) FILTER (WHERE e.is_issue_opened) AS BIGINT),
+        CAST(count(*) FILTER (WHERE e.is_issue_closed) AS BIGINT),
+        CAST(count(*) FILTER (WHERE e.is_issue_reopened) AS BIGINT)
+    FROM {{ ref('int_lifecycle_events') }} AS e
+    CROSS JOIN w
+    WHERE e.event_type = 'IssuesEvent'
+        AND e.issue_id IS NOT NULL
+        AND w.lifecycle_cutoff IS NOT NULL
+        AND e.event_date < w.lifecycle_cutoff
+    GROUP BY e.repo_id
 
-        -toInt64(countIf(is_issue_opened)),
-        -toInt64(countIf(is_issue_closed)),
-        -toInt64(countIf(is_issue_reopened))
+    UNION ALL
 
-    FROM {{ ref('stg_github_events') }}
-
-    WHERE event_type = 'IssuesEvent'
-        AND issue_id IS NULL
-
-    GROUP BY repo_id
+    -- Events excluded from the lifecycle mart because of missing ids.
+    SELECT
+        e.repo_id,
+        -CAST(count(*) FILTER (WHERE e.is_issue_opened) AS BIGINT),
+        -CAST(count(*) FILTER (WHERE e.is_issue_closed) AS BIGINT),
+        -CAST(count(*) FILTER (WHERE e.is_issue_reopened) AS BIGINT)
+    FROM {{ ref('int_lifecycle_events') }} AS e
+    WHERE e.event_type = 'IssuesEvent'
+        AND e.issue_id IS NULL
+    GROUP BY e.repo_id
 
 )
 
 SELECT
     repo_id,
-
-    sum(opened_diff) AS unmatched_opened,
-    sum(closed_diff) AS unmatched_closed,
-    sum(reopened_diff) AS unmatched_reopened
-
+    sum(opened) AS unmatched_opened,
+    sum(closed) AS unmatched_closed,
+    sum(reopened) AS unmatched_reopened
 FROM combined
-
 GROUP BY repo_id
-
 HAVING
-    unmatched_opened != 0
-    OR unmatched_closed != 0
-    OR unmatched_reopened != 0
+    sum(opened) != 0
+    OR sum(closed) != 0
+    OR sum(reopened) != 0

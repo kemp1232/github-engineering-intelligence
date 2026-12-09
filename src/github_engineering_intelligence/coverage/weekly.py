@@ -1,182 +1,164 @@
-import json
-import sqlite3
+"""Weekly archive coverage (168 expected hours per Monday-start UTC week).
+
+Ported from the legacy SQLite-manifest version (coverage/weekly.py at 70c251c) onto the
+metadata store records. The legacy column names are kept (plan C12):
+
+- ``ingested_hours``: archives with status ``success``.
+- ``transformed_hours``: archives whose transformation matches the recorded content hash
+  and the current Silver schema version.
+- ``loaded_candidate_hours``: ingested and transformed hours whose event dates are all
+  backed by a current Silver partition (object present, or already folded into Gold).
+- ``verified_loaded_hours``: candidate hours whose partitions are exactly the versions
+  consumed by the Gold build (``consumed_versions``); 0 when no build is given.
+
+Weeks between the first and last observed week are emitted as ``missing`` (never skipped),
+so a gap is never mistaken for zero activity.
+"""
+
+from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
+from github_engineering_intelligence.metadata.models import (
+    ArchiveRecord,
+    SilverPartitionRecord,
+    TransformationRecord,
+)
+from github_engineering_intelligence.silver.schema import SILVER_SCHEMA_VERSION
+from github_engineering_intelligence.timeutil import parse_iso_z
 
-METADATA_PATH = Path("data/metadata")
 EXPECTED_WEEKLY_HOURS = 168
 
 
-def read_records(
-    database: Path,
-    query: str,
-) -> list[dict]:
-    with sqlite3.connect(
-        f"{database.resolve().as_uri()}?mode=ro",
-        uri=True,
-    ) as connection:
-        connection.row_factory = sqlite3.Row
-
-        return [
-            dict(row)
-            for row in connection.execute(query)
-        ]
-
-
 def get_week_start(value: date) -> date:
+    if isinstance(value, datetime):
+        value = value.date()
     return value - timedelta(days=value.weekday())
 
 
-def parse_archive_hour(archive_name: str) -> datetime:
-    filename = archive_name.removesuffix(".json.gz")
+def parse_archive_hour(value: str) -> datetime:
+    """Naive UTC hour from a GH Archive filename (``2026-11-02-9.json.gz``) or ISO text."""
+    text = value.strip()
+    if text.endswith(".json.gz"):
+        stem = text.removesuffix(".json.gz")
+        archive_date, hour = stem.rsplit("-", 1)
+        return datetime.fromisoformat(f"{archive_date}T{int(hour):02d}:00:00")
+    parsed = parse_iso_z(text)
+    if parsed.minute or parsed.second or parsed.microsecond:
+        raise ValueError(f"archive hour {value!r} is not a full hour")
+    return parsed
 
-    archive_date, hour = filename.rsplit("-", 1)
 
-    return datetime.fromisoformat(
-        f"{archive_date}T{int(hour):02d}:00:00+00:00"
-    )
+def _status(hours: int) -> str:
+    if hours == 0:
+        return "missing"
+    if hours == EXPECTED_WEEKLY_HOURS:
+        return "complete"
+    return "partial"
+
+
+def _pct(hours: int) -> float:
+    return round(hours * 100 / EXPECTED_WEEKLY_HOURS, 2)
+
+
+@dataclass(frozen=True)
+class HourSets:
+    ingested: set[datetime]
+    transformed: set[datetime]
+    candidate: set[datetime]
+    verified: set[datetime]
+
+
+def partition_is_current(partition: SilverPartitionRecord | None) -> bool:
+    """A partition backs Gold when its object exists or it was folded at this version."""
+    if partition is None or partition.schema_version != SILVER_SCHEMA_VERSION:
+        return False
+    if partition.object_deleted_at is None:
+        return True
+    return partition.folded_version is not None and partition.folded_version >= partition.version
+
+
+def hour_sets(
+    archives: Iterable[ArchiveRecord],
+    transformations: Iterable[TransformationRecord],
+    partitions: Mapping[str, SilverPartitionRecord],
+    consumed_versions: Mapping[str, int] | None = None,
+) -> HourSets:
+    by_hour = {a.archive_hour: a for a in archives}
+    ingested = {parse_archive_hour(h) for h, a in by_hour.items() if a.status == "success"}
+    transformed: set[datetime] = set()
+    candidate: set[datetime] = set()
+    verified: set[datetime] = set()
+    for t in transformations:
+        archive = by_hour.get(t.archive_hour)
+        if (
+            archive is None
+            or t.silver_version != SILVER_SCHEMA_VERSION
+            or t.content_hash != archive.content_hash
+        ):
+            continue
+        hour = parse_archive_hour(t.archive_hour)
+        transformed.add(hour)
+        if archive.status != "success" or not t.event_dates:
+            continue
+        if not all(partition_is_current(partitions.get(d)) for d in t.event_dates):
+            continue
+        candidate.add(hour)
+        if consumed_versions is not None and all(
+            consumed_versions.get(d) == partitions[d].version for d in t.event_dates
+        ):
+            verified.add(hour)
+    return HourSets(ingested, transformed, candidate, verified)
 
 
 def calculate_weekly_coverage(
-    metadata_path: Path = METADATA_PATH,
+    archives: Iterable[ArchiveRecord],
+    transformations: Iterable[TransformationRecord],
+    partitions: Mapping[str, SilverPartitionRecord],
+    consumed_versions: Mapping[str, int] | None = None,
+    built_at: str | None = None,
 ) -> list[dict]:
-
-    ingestion_records = read_records(
-        metadata_path / "ingestion.db",
-        """
-        SELECT
-            archive_hour,
-            status
-        FROM ingestion_manifest
-        """,
-    )
-
-    transformation_records = read_records(
-        metadata_path / "transformation.db",
-        """
-        SELECT
-            archive_name,
-            event_dates
-        FROM transformation_manifest
-        """,
-    )
-
-    loading_records = read_records(
-        metadata_path / "loading.db",
-        """
-        SELECT
-            event_date,
-            content_hash,
-            row_count,
-            schema_version
-        FROM loading_manifest
-        """,
-    )
-
-    loading_dates = {
-        record["event_date"]
-        for record in loading_records
-    }
-
-    successful_hours = {
-        datetime.fromisoformat(
-            record["archive_hour"].replace("Z", "+00:00")
-        )
-        for record in ingestion_records
-        if record["status"] == "success"
-    }
-
-    transformed_hours = set()
-    loaded_candidate_hours = set()
-
-    for record in transformation_records:
-        archive_hour = parse_archive_hour(
-            record["archive_name"]
-        )
-
-        transformed_hours.add(archive_hour)
-
-        event_dates = json.loads(
-            record["event_dates"]
-        )
-
-        if (
-            archive_hour in successful_hours
-            and event_dates
-            and all(
-                event_date in loading_dates
-                for event_date in event_dates
-            )
-        ):
-            loaded_candidate_hours.add(archive_hour)
-
-    weekly = defaultdict(
+    sets = hour_sets(archives, transformations, partitions, consumed_versions)
+    weekly: dict[date, dict[str, int]] = defaultdict(
         lambda: {
             "ingested_hours": 0,
             "transformed_hours": 0,
             "loaded_candidate_hours": 0,
+            "verified_loaded_hours": 0,
         }
     )
-
-    for hour in successful_hours:
-        week = get_week_start(hour.date())
-        weekly[week]["ingested_hours"] += 1
-
-    for hour in transformed_hours:
-        week = get_week_start(hour.date())
-        weekly[week]["transformed_hours"] += 1
-
-    for hour in loaded_candidate_hours:
-        week = get_week_start(hour.date())
-        weekly[week]["loaded_candidate_hours"] += 1
-
+    for name, hours in (
+        ("ingested_hours", sets.ingested),
+        ("transformed_hours", sets.transformed),
+        ("loaded_candidate_hours", sets.candidate),
+        ("verified_loaded_hours", sets.verified),
+    ):
+        for hour in hours:
+            weekly[get_week_start(hour.date())][name] += 1
     if not weekly:
         return []
 
     results = []
-
-    current_week = min(weekly)
-    latest_week = max(weekly)
-
-    while current_week <= latest_week:
-        metrics = weekly[current_week]
-
-        candidate_hours = metrics["loaded_candidate_hours"]
-
-        coverage_pct = round(
-            candidate_hours * 100 / EXPECTED_WEEKLY_HOURS,
-            2,
+    week = min(weekly)
+    last = max(weekly)
+    while week <= last:
+        metrics = dict(weekly[week]) if week in weekly else dict(weekly.default_factory())
+        candidate = metrics["loaded_candidate_hours"]
+        verified = metrics["verified_loaded_hours"]
+        results.append(
+            {
+                "week_start": week.isoformat(),
+                "expected_hours": EXPECTED_WEEKLY_HOURS,
+                **metrics,
+                "coverage_pct": _pct(candidate),
+                "coverage_status": _status(candidate),
+                "verified_loaded_pct": _pct(verified),
+                "verified_coverage_status": _status(verified),
+                "built_at": built_at,
+            }
         )
-
-        if candidate_hours == 0:
-            coverage_status = "missing"
-        elif candidate_hours == EXPECTED_WEEKLY_HOURS:
-            coverage_status = "complete"
-        else:
-            coverage_status = "partial"
-
-        results.append({
-            "week_start": current_week.isoformat(),
-            "expected_hours": EXPECTED_WEEKLY_HOURS,
-            **metrics,
-            "coverage_pct": coverage_pct,
-            "coverage_status": coverage_status,
-        })
-
-        current_week += timedelta(weeks=1)
-
+        week += timedelta(weeks=1)
     return results
-
-
-if __name__ == "__main__":
-    results = calculate_weekly_coverage()
-
-    print(
-        json.dumps(
-            results,
-            indent=2,
-        )
-    )

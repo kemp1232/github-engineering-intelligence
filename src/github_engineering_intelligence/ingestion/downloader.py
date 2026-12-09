@@ -1,195 +1,93 @@
+"""GH Archive HTTP download with retries (ported from the legacy downloader).
 
-import gzip
+4 attempts with 2/4/8 s backoff. 404 -> ArchiveUnavailableError (not retried). 429, 5xx,
+connection errors, timeouts, truncated bodies and corrupt archives are retried; other 4xx
+are raised. Downloads go to ``<dest>.part`` and are atomically moved into place.
+"""
+
+from __future__ import annotations
+
 import time
-import zlib
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
 import requests
 
-from github_engineering_intelligence.ingestion.manifest import (
-    initialize_manifest,
-    mark_processing,
-    mark_result,
+from github_engineering_intelligence.ingestion.archive import (
+    ArchiveUnavailableError,
+    CorruptedArchiveError,
+    validate_archive,
 )
+from github_engineering_intelligence.timeutil import require_full_hour
 
 BASE_URL = "https://data.gharchive.org"
-# BASE_URL = "http://127.0.0.1:1"
-BRONZE_DIR = Path("data/bronze")
-
 MAX_ATTEMPTS = 4
 RETRY_DELAY = 2
+TIMEOUT_SECONDS = 60
+CHUNK_SIZE = 1024 * 1024
+
+RETRYABLE_ERRORS = (
+    requests.exceptions.ConnectionError,
+    requests.exceptions.Timeout,
+    requests.exceptions.ChunkedEncodingError,
+    CorruptedArchiveError,
+)
 
 
-class ArchiveUnavailableError(Exception):
-    pass
+def archive_filename(hour: datetime) -> str:
+    """GH Archive file name; the hour is not zero-padded (e.g. ``2026-11-01-0.json.gz``)."""
+    hour = require_full_hour(hour)
+    return f"{hour:%Y-%m-%d}-{hour.hour}.json.gz"
 
 
-class CorruptedArchiveError(Exception):
-    pass
+def source_url(hour: datetime) -> str:
+    return f"{BASE_URL}/{archive_filename(hour)}"
 
 
-def validate_archive(path: Path) -> bool:
+def _download_once(url: str, dest: Path, session) -> Path:
+    temporary = dest.with_name(dest.name + ".part")
+    get = session.get if session is not None else requests.get
     try:
-        with gzip.open(path, "rb") as file:
-            if not file.read(1):
-                return False
-
-            while file.read(1024 * 1024):
-                pass
-
-        return True
-
-    except (OSError, EOFError, zlib.error):
-        return False
-
-
-# Responsible for a single download attempt.
-def _download_once(
-    year: int,
-    month: int,
-    day: int,
-    hour: int,
-) -> Path:
-    filename = f"{year:04d}-{month:02d}-{day:02d}-{hour}.json.gz"
-    url = f"{BASE_URL}/{filename}"
-
-    BRONZE_DIR.mkdir(parents=True, exist_ok=True)
-
-    destination = BRONZE_DIR / filename
-    temporary = BRONZE_DIR / f"{filename}.part"
-
-    if destination.exists():
-        if validate_archive(destination):
-            print(f"Skipping existing archive: {destination}")
-            return destination
-
-        print(f"Existing archive is corrupted: {destination}")
-
-    try:
-        print(f"Downloading: {url}")
-
-        with requests.get(url, stream=True, timeout=60) as response:
+        with get(url, stream=True, timeout=TIMEOUT_SECONDS) as response:
             response.raise_for_status()
-
-            with temporary.open("wb") as file:
-                for chunk in response.iter_content(
-                    chunk_size=1024 * 1024
-                ):
-                    file.write(chunk)
-
-        print("Validating archive...")
-
-        if not validate_archive(temporary):
-            raise CorruptedArchiveError(
-                "Downloaded archive is corrupted"
-            )
-
-        temporary.replace(destination)
-
-        print(f"Saved to: {destination}")
-
-        return destination
-
+            with temporary.open("wb") as handle:
+                for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
+                    if chunk:
+                        handle.write(chunk)
+        # Integrity only (gzip + non-empty); the JSON-lines ratio is checked by the caller.
+        result = validate_archive(temporary, min_valid_line_ratio=1e-9)
+        if not result.ok and result.reason in ("corrupt_gzip", "empty", "missing_file"):
+            raise CorruptedArchiveError(f"downloaded archive is invalid: {result.reason}")
+        temporary.replace(dest)
+        return dest
     finally:
         temporary.unlink(missing_ok=True)
 
 
-# Responsible for retries and error handling.
-def _download_with_retries(
-    year: int,
-    month: int,
-    day: int,
-    hour: int,
+def download_to(
+    hour: datetime,
+    dest: Path,
+    *,
+    session=None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> Path:
-    datetime(year, month, day, hour)
-
+    url = source_url(hour)
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            return _download_once(year, month, day, hour)
-
+            return _download_once(url, dest, session)
         except requests.exceptions.HTTPError as error:
-            status = error.response.status_code
-
+            status = error.response.status_code if error.response is not None else None
             if status == 404:
-                raise ArchiveUnavailableError(
-                    "Requested archive is unavailable"
-                ) from error
-
-            if status != 429 and not 500 <= status <= 599:
+                raise ArchiveUnavailableError(f"archive unavailable: {url}") from error
+            if status is None or (status != 429 and not 500 <= status <= 599):
                 raise
-
             if attempt == MAX_ATTEMPTS:
                 raise
-
-            print(f"HTTP error: {status}")
-
-        except (
-            requests.exceptions.ConnectionError,
-            requests.exceptions.Timeout,
-            requests.exceptions.ChunkedEncodingError,
-            CorruptedArchiveError,
-        ) as error:
+        except RETRYABLE_ERRORS:
             if attempt == MAX_ATTEMPTS:
                 raise
-
-            print(f"Download failed: {error}")
-
-        delay = RETRY_DELAY * (2 ** (attempt - 1))
-
-        print(
-            f"Attempt {attempt}/{MAX_ATTEMPTS} failed. "
-            f"Retrying in {delay} seconds..."
-        )
-
-        time.sleep(delay)
-
-    raise RuntimeError("Retry loop exited unexpectedly")
-
-
-def download_archive(
-    year: int,
-    month: int,
-    day: int,
-    hour: int,
-) -> Path:
-    # Validate the requested hourly interval.
-    archive_datetime = datetime(year, month, day, hour)
-
-    archive_hour = archive_datetime.strftime(
-        "%Y-%m-%dT%H:00:00Z"
-    )
-
-    # Initialize and persist the ingestion state.
-    initialize_manifest()
-    mark_processing(archive_hour)
-
-    try:
-        path = _download_with_retries(
-            year, month, day, hour
-        )
-
-    except ArchiveUnavailableError as error:
-        mark_result(
-            archive_hour,
-            "missing",
-            error_message=str(error),
-        )
-        raise
-
-    except Exception as error:
-        mark_result(
-            archive_hour,
-            "failed",
-            error_message=str(error),
-        )
-        raise
-
-    else:
-        mark_result(
-            archive_hour,
-            "success",
-            file_path=path,
-        )
-
-        return path
+        sleep(RETRY_DELAY * (2 ** (attempt - 1)))
+    raise RuntimeError("retry loop exited unexpectedly")

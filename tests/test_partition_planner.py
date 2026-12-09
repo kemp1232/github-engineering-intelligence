@@ -1,5 +1,4 @@
-
-from github_engineering_intelligence.transformations.partition_planner import (
+from github_engineering_intelligence.silver.planner import (
     plan_partitions,
 )
 

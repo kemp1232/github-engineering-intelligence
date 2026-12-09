@@ -1,0 +1,57 @@
+version: 2
+
+models:
+  - name: int_repository_daily_affected
+    description: mart_repository_daily rows of the affected dates, recomputed from Silver.
+  - name: int_contributor_daily_affected
+    description: mart_contributor_daily rows of the affected dates, recomputed from Silver.
+  - name: int_event_type_daily_affected
+    description: Event counts per date and event type for the affected dates.
+
+  - name: int_data_window
+    description: >
+      Data-derived windows: dashboard window (window_days ending at the latest data
+      date), lifecycle cutoff and the analysis weeks for health and training.
+
+  - name: int_lifecycle_events
+    description: >
+      Full-history compact PR / Issue lifecycle events (persisted state + affected dates),
+      bounded by lifecycle_lookback_days. Grain: one row per event.
+    columns:
+      - name: event_id
+        data_tests:
+          - not_null
+          - unique
+      - name: event_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [PullRequestEvent, IssuesEvent]
+
+  - name: int_repository_category
+    description: Technology category of each repository active in the analysis window.
+    columns:
+      - name: repo_id
+        data_tests:
+          - not_null
+          - unique
+      - name: category
+        data_tests:
+          - not_null
+
+  - name: int_analysis_weeks
+    description: Weeks of the health / training windows with their verified coverage.
+    columns:
+      - name: week_start
+        data_tests:
+          - not_null
+          - unique
+      - name: coverage_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [complete, partial, missing]
+
+  - name: int_repo_weekly
+    description: Repository activity per analysis week (all coverage states).

@@ -1,5 +1,5 @@
 name: github_engineering_intelligence
-version: "1.0.0"
+version: "2.0.0"
 config-version: 2
 
 profile: github_engineering_intelligence
@@ -16,11 +16,22 @@ macro-paths:
 clean-targets:
   - target
   - dbt_packages
+  - logs
+
+flags:
+  send_anonymous_usage_stats: false
+
+# Analytics parameters are always passed with --vars by gold/dbt_runner.py
+# (from config/analytics.yml and config/budgets.yml); there are no defaults here so a
+# build without them fails instead of silently using stale values.
 
 models:
   github_engineering_intelligence:
     staging:
       +materialized: view
-
+    intermediate:
+      +materialized: table
     marts:
+      +materialized: table
+    dashboards:
       +materialized: table

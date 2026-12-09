@@ -15,8 +15,11 @@ htmlcov/
 .venv/
 venv/
 
-# Datasets and pipeline metadata
-data/
+# Datasets and pipeline metadata (anchored to the repo root)
+/data/
+/.local/
+*.duckdb
+*.duckdb.wal
 
 # Environment variables and secrets
 .env
@@ -28,8 +31,16 @@ data/
 secrets/
 
 # Runtime files
-logs/
-tmp/
+/logs/
+/tmp/
+
+# JavaScript / Cloudflare tooling
+node_modules/
+.wrangler/
+web/dist/
+playwright-report/
+test-results/
+/web/coverage/
 
 # dbt generated artifacts
 dbt/target/

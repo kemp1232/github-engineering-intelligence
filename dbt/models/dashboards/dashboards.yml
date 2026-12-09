@@ -1,0 +1,114 @@
+version: 2
+
+models:
+  - name: dash_event_type_daily
+    description: >
+      Events per UTC date and event type (persisted Gold state like the daily marts).
+      Grain: event_date and event_type.
+    columns:
+      - name: event_date
+        data_tests: [not_null]
+      - name: event_type
+        data_tests: [not_null]
+      - name: events
+        data_tests: [not_null]
+
+  - name: dash_overview_daily
+    description: Platform activity per date in the dashboard window.
+    columns:
+      - name: date
+        data_tests: [not_null, unique]
+
+  - name: dash_contributors_daily
+    description: Distinct contributors per date in the dashboard window.
+    columns:
+      - name: date
+        data_tests: [not_null, unique]
+
+  - name: dash_contributors_weekly
+    description: >
+      Platform-wide weekly contributor retention. retention_pct / growth_pct are NULL
+      unless both weeks have complete verified coverage and previous contributors exist.
+    columns:
+      - name: week_start
+        data_tests: [not_null, unique]
+      - name: coverage_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [complete, partial, missing]
+      - name: reporting_status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [insufficient_coverage, no_previous_contributors, coverage_eligible]
+
+  - name: dash_top_contributors
+    description: Top actors by qualifying contribution events in the dashboard window.
+    columns:
+      - name: actor_id
+        data_tests: [not_null, unique]
+
+  - name: dash_pr_issue_daily
+    description: PR and issue activity per date in the dashboard window.
+    columns:
+      - name: date
+        data_tests: [not_null, unique]
+
+  - name: dash_technology_daily
+    description: Activity per date and technology category in the dashboard window.
+    columns:
+      - name: date
+        data_tests: [not_null]
+      - name: category
+        data_tests: [not_null]
+
+  - name: dash_technology_categories
+    description: Totals per technology category in the dashboard window.
+    columns:
+      - name: category
+        data_tests: [not_null, unique]
+
+  - name: dash_repository_health
+    description: >
+      Repository health indicators over complete weeks (config/analytics.yml
+      repository_health). Score NULL unless status is ok.
+    columns:
+      - name: repo_id
+        data_tests: [not_null, unique]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ok, insufficient_evidence]
+
+  - name: dash_training
+    description: >
+      Momentum candidates (repositories and technology categories) to investigate for
+      upskilling. Score and rank NULL unless status is ok.
+    columns:
+      - name: candidate_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [repository, technology]
+      - name: candidate_id
+        data_tests: [not_null]
+      - name: status
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ok, insufficient_evidence]
+
+  - name: dash_repo_index
+    description: Bounded top-N repository index with detail shard numbers.
+    columns:
+      - name: repo_id
+        data_tests: [not_null, unique]
+      - name: shard
+        data_tests: [not_null]

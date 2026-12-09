@@ -45,11 +45,27 @@ models:
         data_tests:
           - not_null
 
+      - name: is_fork_event
+        data_tests:
+          - not_null
+
+      - name: is_pr_closed
+        data_tests:
+          - not_null
+
+      - name: is_pr_reopened
+        data_tests:
+          - not_null
+
       - name: is_pr_opened
         data_tests:
           - not_null
 
       - name: is_pr_merged
+        description: >
+          PullRequestEvent with action 'merged'. Verified against the local GH Archive
+          sample: payload.pull_request carries only id and number, so the payload merge
+          fields are never populated (plan C1).
         data_tests:
           - not_null
 

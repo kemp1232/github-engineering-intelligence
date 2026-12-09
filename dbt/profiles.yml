@@ -1,23 +1,14 @@
+# dbt-duckdb profile. The database is a temporary DuckDB file created per Gold run by
+# gold/runner.py (inputs schema prepared in Python); nothing here is a secret.
 github_engineering_intelligence:
-  target: dev
-
+  target: local
   outputs:
-    dev:
-      type: clickhouse
-      driver: http
-
-      schema: github_analytics_gold
-
-      host: "{{ env_var('CLICKHOUSE_HOST', '127.0.0.1') }}"
-      port: "{{ env_var('CLICKHOUSE_PORT', '8123') | int }}"
-
-      user: "{{ env_var('DBT_CLICKHOUSE_USER') }}"
-      password: "{{ env_var('DBT_ENV_SECRET_CLICKHOUSE_PASSWORD') }}"
-
-      secure: false
-
-      threads: 2
-
-      connect_timeout: 10
-      send_receive_timeout: 120
-      retries: 1
+    local:
+      type: duckdb
+      path: "{{ env_var('GEI_DUCKDB_PATH') }}"
+      threads: "{{ env_var('GEI_DUCKDB_THREADS', '2') | int }}"
+      settings:
+        memory_limit: "{{ env_var('GEI_DUCKDB_MEMORY_LIMIT', '4GB') }}"
+        temp_directory: "{{ env_var('GEI_DUCKDB_TEMP_DIR', '.local/duckdb_tmp') }}"
+        max_temp_directory_size: "{{ env_var('GEI_DUCKDB_MAX_TEMP_SIZE', '20GB') }}"
+        TimeZone: "UTC"

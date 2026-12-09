@@ -1,74 +1,89 @@
 version: 2
 
 sources:
-  - name: silver
-    schema: github_analytics
-
+  - name: inputs
+    schema: inputs
     description: >
-      Validated and deduplicated GitHub events loaded
-      from Silver Parquet partitions into ClickHouse.
+      Tables prepared by gold/inputs.py inside the per-run DuckDB file: Silver rows of the
+      affected dates only, the persisted Gold state of every other date, weekly coverage
+      from pipeline metadata and the technology rules.
 
     tables:
-      - name: github_events
-
+      - name: silver_events
         description: >
-          Individual public GitHub events.
+          Validated and deduplicated Silver events of the affected dates.
           Grain: one row per unique event ID.
-
         columns:
           - name: event_id
             description: Unique GitHub event identifier.
             data_tests:
               - not_null
               - unique
-
           - name: repo_id
-            description: GitHub repository identifier.
             data_tests:
               - not_null
-
           - name: actor_id
-            description: GitHub actor identifier.
             data_tests:
               - not_null
-
           - name: event_type
             data_tests:
               - not_null
-
           - name: event_at
             description: Event timestamp in UTC.
             data_tests:
               - not_null
-
           - name: event_date
-            description: UTC calendar date of the event.
             data_tests:
               - not_null
-
           - name: event_hour
             data_tests:
               - not_null
-      - name: archive_coverage
-        description: >
-          Published weekly archive coverage metadata
-          derived from ingestion, transformation,
-          and loading manifests.
 
+      - name: affected_dates
+        description: UTC dates recomputed from Silver in this run (empty for coverage_only).
+        columns:
+          - name: event_date
+            data_tests:
+              - not_null
+              - unique
+
+      - name: state_repository_daily
+        description: Persisted mart_repository_daily rows from the previous snapshot.
+      - name: state_contributor_daily
+        description: Persisted mart_contributor_daily rows from the previous snapshot.
+      - name: state_lifecycle_events
+        description: Persisted compact PR/Issue lifecycle events from the previous snapshot.
+      - name: state_event_type_daily
+        description: Persisted per-date event type counts from the previous snapshot.
+
+      - name: coverage_weeks
+        description: >
+          Weekly archive coverage computed from pipeline metadata for this build
+          (coverage/weekly.py). Replaces the ClickHouse archive_coverage table.
         columns:
           - name: week_start
             data_tests:
               - not_null
               - unique
-
           - name: expected_hours
             data_tests:
               - not_null
-
           - name: verified_loaded_hours
             data_tests:
               - not_null
-
           - name: coverage_status
             data_tests:
               - not_null
+
+      - name: technology_rules
+        description: Rules from config/technology_rules.yml.
+        columns:
+          - name: category
+            data_tests:
+              - not_null
+          - name: field
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: [repo_name, org_login]

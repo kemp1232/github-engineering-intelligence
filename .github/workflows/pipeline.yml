@@ -1,0 +1,226 @@
+# Scheduled and manual data pipeline: GH Archive -> R2 Bronze -> Silver -> Gold snapshot.
+# Secrets come from the GitHub environment `production` (docs/deployment.md). Without them
+# the run skips cleanly, so forks and unconfigured repositories never fail.
+# Dispatch inputs reach shell steps only through `env:`; they are never interpolated into
+# `run:` scripts.
+name: pipeline
+
+on:
+  schedule:
+    - cron: "17 */6 * * *" # 4 runs/day, off the hour
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "scheduled (next pending hours), backfill (start..end) or repair (rebuild dates)"
+        type: choice
+        options: [scheduled, backfill, repair]
+        default: scheduled
+      start:
+        description: "Inclusive UTC hour, e.g. 2026-11-01T00 (backfill; scheduled: initial start)"
+        type: string
+        default: ""
+      end:
+        description: "Exclusive UTC hour, e.g. 2026-11-02T00 (backfill)"
+        type: string
+        default: ""
+      max_archives:
+        description: "Archives this run (capped by config/budgets.yml: 12 scheduled, 168 backfill)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Plan only: no uploads, no Silver or Gold writes"
+        type: boolean
+        default: false
+      budget_minutes:
+        description: "Runtime budget in minutes (capped by pipeline.max_runtime_minutes)"
+        type: string
+        default: ""
+      repair_dates:
+        description: "Repair: comma separated YYYY-MM-DD Silver partitions to rebuild"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Explicit bash enables `-eo pipefail`, so `cmd | tee` fails when cmd fails.
+    shell: bash
+
+concurrency:
+  group: gei-pipeline
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    name: pipeline (${{ inputs.mode || 'scheduled' }})
+    runs-on: ubuntu-24.04
+    # pipeline.max_runtime_minutes (60) + 15 minutes of setup and margin.
+    timeout-minutes: 75
+    environment: production
+    env:
+      GEI_STORE_BACKEND: r2
+      GEI_METADATA_BACKEND: d1
+      R2_BUCKET: gei-data
+      GEI_DUCKDB_MEMORY_LIMIT: 4GB
+      GEI_DUCKDB_THREADS: "2"
+    steps:
+      - name: Check that production secrets are configured
+        id: preflight
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          missing=()
+          for name in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY CLOUDFLARE_ACCOUNT_ID D1_DATABASE_ID CLOUDFLARE_API_TOKEN; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### GEI pipeline skipped"
+              echo "Environment \`production\` is missing: ${missing[*]}. See docs/deployment.md."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::pipeline skipped: production secrets not configured (${missing[*]})"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.preflight.outputs.configured == 'true'
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.preflight.outputs.configured == 'true'
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install runtime dependencies
+        if: steps.preflight.outputs.configured == 'true'
+        run: uv sync --frozen --no-dev
+
+      - name: D1 schema is current (migrations are applied by deploy.yml)
+        if: steps.preflight.outputs.configured == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: uv run gei db migrate
+
+      - name: Budget check (R2 storage versus config/budgets.yml)
+        id: budget
+        if: steps.preflight.outputs.configured == 'true'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set +e
+          uv run gei budget check | tee "$RUNNER_TEMP/budget.json"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 3 ]; then
+            echo "::error::R2 storage hard budget reached; the pipeline was not started"
+          fi
+          exit "$code"
+
+      - name: Run the pipeline
+        id: run
+        if: steps.preflight.outputs.configured == 'true'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          INPUT_MODE: ${{ inputs.mode || 'scheduled' }}
+          INPUT_START: ${{ inputs.start || vars.GEI_INITIAL_START }}
+          INPUT_END: ${{ inputs.end }}
+          INPUT_MAX_ARCHIVES: ${{ inputs.max_archives }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_BUDGET_MINUTES: ${{ inputs.budget_minutes }}
+          INPUT_REPAIR_DATES: ${{ inputs.repair_dates }}
+        run: |
+          args=(pipeline run --mode "$INPUT_MODE")
+          if [ -n "$INPUT_START" ]; then args+=(--start "$INPUT_START"); fi
+          if [ -n "$INPUT_END" ]; then args+=(--end "$INPUT_END"); fi
+          if [ -n "$INPUT_MAX_ARCHIVES" ]; then args+=(--max-archives "$INPUT_MAX_ARCHIVES"); fi
+          if [ -n "$INPUT_BUDGET_MINUTES" ]; then args+=(--budget-minutes "$INPUT_BUDGET_MINUTES"); fi
+          if [ -n "$INPUT_REPAIR_DATES" ]; then args+=(--repair-dates "$INPUT_REPAIR_DATES"); fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          set +e
+          uv run gei "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/pipeline.log"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          case "$code" in
+            0) ;;
+            2) echo "::notice::skipped: another run holds the pipeline lock"; code=0 ;;
+            3) echo "::error::stopped by budget before exceeding config/budgets.yml" ;;
+            *) echo "::error::pipeline failed with exit code $code" ;;
+          esac
+          exit "$code"
+
+      - name: Retention (dry-run unless GEI_RETENTION_APPLY is 'true')
+        if: steps.preflight.outputs.configured == 'true' && steps.run.outcome == 'success'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RETENTION_APPLY: ${{ vars.GEI_RETENTION_APPLY }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$RETENTION_APPLY" = "true" ] && [ "$INPUT_DRY_RUN" != "true" ]; then
+            uv run gei retention --apply | tee "$RUNNER_TEMP/retention.log"
+          else
+            uv run gei retention | tee "$RUNNER_TEMP/retention.log"
+          fi
+
+      - name: Step summary
+        if: always() && steps.preflight.outputs.configured == 'true'
+        env:
+          INPUT_MODE: ${{ inputs.mode || 'scheduled' }}
+          BUDGET_EXIT: ${{ steps.budget.outputs.exit_code }}
+          RUN_EXIT: ${{ steps.run.outputs.exit_code }}
+        run: |
+          {
+            echo "### GEI pipeline (${INPUT_MODE})"
+            echo ""
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| budget check exit | ${BUDGET_EXIT:-not run} |"
+            echo "| pipeline exit (0 ok, 1 failed, 2 locked, 3 budget) | ${RUN_EXIT:-not run} |"
+            if [ -s "$RUNNER_TEMP/pipeline.log" ]; then
+              summary="$(grep '^{' "$RUNNER_TEMP/pipeline.log" | tail -n 1 || true)"
+              if [ -n "$summary" ]; then
+                echo "| status | $(jq -r '.status' <<<"$summary") |"
+                echo "| run id | $(jq -r '.run_id' <<<"$summary") |"
+                echo "| ingest | $(jq -c '.stats.ingest // {}' <<<"$summary") |"
+                echo "| silver partitions written | $(jq -r '.stats.silver.partitions_written // "-"' <<<"$summary") |"
+                echo "| gold | $(jq -c '.stats.gold // {} | {status, strategy, version_id}' <<<"$summary") |"
+                echo "| estimate (R2 ops, D1 rows) | $(jq -c '.stats.estimate // {}' <<<"$summary") |"
+                echo "| error | $(jq -r '.error // "-"' <<<"$summary") |"
+              fi
+            fi
+            if [ -s "$RUNNER_TEMP/retention.log" ]; then
+              echo ""
+              echo "<details><summary>retention</summary>"
+              echo ""
+              echo '```'
+              tail -n 40 "$RUNNER_TEMP/retention.log"
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
